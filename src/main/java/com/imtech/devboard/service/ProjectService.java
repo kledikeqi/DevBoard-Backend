@@ -2,7 +2,6 @@ package com.imtech.devboard.service;
 
 import com.imtech.devboard.dto.request.CreateProjectRequest;
 import com.imtech.devboard.dto.request.UpdateProjectRequest;
-import com.imtech.devboard.exception.DuplicateResourceException;
 import com.imtech.devboard.entity.Project;
 import com.imtech.devboard.entity.Team;
 import com.imtech.devboard.entity.User;
@@ -25,37 +24,43 @@ public class ProjectService {
     private final UserRepository userRepo;
 
     public List<Project> getProjects(UUID teamId, UUID userId) {
-        return teamId != null ? projectRepo.findByTeamId(teamId) : projectRepo.findByTeamMembersUserId(userId);
+        if (teamId != null) {
+            return projectRepo.findByTeamId(teamId);
+        }
+        return projectRepo.findByOwnerId(userId);
     }
 
     public Project getProject(UUID id, UUID userId) {
-        Project p = projectRepo.findById(id).orElseThrow(() -> new ResourceNotFoundException("Project"));
-        boolean isOwner = p.getOwner().getId().equals(userId);
-        boolean isTeamMember = p.getTeam().getMembers().stream()
-                .anyMatch(member -> member.getUser().getId().equals(userId));
-        if (!isOwner && !isTeamMember)
+        Project p = projectRepo.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", id.toString()));
+        if (!p.getOwner().getId().equals(userId)) {
             throw new SecurityException("Access denied");
+        }
         return p;
     }
 
     @Transactional
     public Project createProject(UUID teamId, CreateProjectRequest req, UUID userId) {
-        Team team = teamRepo.findById(teamId).orElseThrow(() -> new ResourceNotFoundException("Team"));
-        User owner = userRepo.findById(userId).orElseThrow(() -> new ResourceNotFoundException("User"));
-        boolean isTeamMember = team.getMembers().stream()
-                .anyMatch(member -> member.getUser().getId().equals(userId));
-        if (!isTeamMember) {
-            throw new SecurityException("Access denied");
-        }
+        Team team = teamRepo.findById(teamId)
+                .orElseThrow(() -> new ResourceNotFoundException("Team", teamId.toString()));
+
+        User owner = userRepo.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId.toString()));
+
         if (projectRepo.existsByKeyAndTeamId(req.key(), teamId)) {
-            throw new DuplicateResourceException("Project key already exists for this team: " + req.key());
+            throw new IllegalArgumentException("Project key '" + req.key() + "' already exists in this team");
         }
-        Project p = Project.builder()
-                .name(req.name()).key(req.key()).description(req.description())
+
+        // create project
+        Project project = Project.builder()
+                .name(req.name())
+                .key(req.key())
+                .description(req.description())
                 .team(team)
                 .owner(owner)
                 .build();
-        return projectRepo.save(p);
+
+        return projectRepo.save(project);
     }
 
     @Transactional
